@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Family Through the Lens</title>
+<style>
+:root{color-scheme:dark;--bg:#171716;--panel:#1d1d1b;--line:#38352f;--ink:#f3efe6;--muted:#b9b1a4;--gold:#e7c189}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,sans-serif}
+header,main{max-width:1550px;margin:auto;padding:0 clamp(16px,3vw,48px)}
+header{display:flex;align-items:end;justify-content:space-between;gap:18px;padding-top:32px;padding-bottom:22px;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font:clamp(29px,4.2vw,52px)/1.03 Georgia,serif;letter-spacing:-.045em}
+.kicker,.meta{color:var(--gold);font-size:11px;letter-spacing:.16em;text-transform:uppercase}.kicker{margin-bottom:9px}
+.actions,.controls,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+button,input,select{font:inherit;color:inherit}button,input:not([type=range]),select{border:1px solid var(--line);background:#242320;border-radius:6px;padding:8px 11px}
+button{cursor:pointer}button:hover:not(:disabled){border-color:var(--gold)}button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--gold);border-color:var(--gold);color:#211a12;font-weight:650}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}input[type=range]{accent-color:var(--gold);width:100%}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 292px;gap:16px;align-items:start}
+.stage,.side,.timeline{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.stagebar,.controls,.side section,.timeline{padding:13px 15px}.stagebar{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.screen{background:#10100f;position:relative}canvas{display:block;width:100%;height:auto;touch-action:none}canvas.dragging{cursor:grabbing}
+.controls input{flex:1;min-width:80px}.clock{font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted)}
+.side section+section{border-top:1px solid var(--line)}h2{font:22px/1.15 Georgia,serif;margin-bottom:10px}
+.side .row button{padding-inline:9px}
+.field{display:grid;gap:4px;margin:8px 0;color:var(--muted);font-size:12px}.field input,.field select{width:100%;color:var(--ink)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.hint,#status{color:var(--muted);font-size:12px}.hint{margin-top:8px}#status{min-height:42px;padding:9px 1px 18px}.timeline{margin-top:14px}
+.scenes{display:flex;gap:8px;overflow:auto;padding:3px 3px 6px}.scene{min-width:116px;text-align:left;display:grid;gap:5px}
+.scene[aria-current=true]{border-color:var(--gold);background:#332a20}.scene small{color:var(--muted)}.scene img{width:99px;height:48px;object-fit:cover;border-radius:3px}
+.screen.over{outline:2px dashed var(--gold);outline-offset:-5px}.player .editor{display:none!important}.player .workspace{display:block}.player main{max-width:1400px}.player header{max-width:1400px}
+@media(max-width:890px){.workspace{grid-template-columns:1fr}.side{display:grid;grid-template-columns:1fr 1fr}.side section+section{border-top:0;border-left:1px solid var(--line)}}
+@media(max-width:490px){.side{display:block}.side section+section{border-left:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+<div><p class="kicker">Silver Cinema</p><h1>Family Through the Lens</h1></div>
+<div class="actions editor">
+<button id="load">Open JSON</button><button id="save">Save JSON</button>
+<button id="html">Export HTML</button><button id="video" class="primary">Export video</button><button id="webm" hidden>Try WebM</button>
+</div>
+</header>
+<main>
+<div class="workspace">
+<div>
+<div class="stage">
+<div class="stagebar"><span id="shot">Preview</span><span class="meta">1920 × 1080 · 30 FPS</span></div>
+<div class="screen" id="screen"><canvas id="film" width="1920" height="1080" aria-label="Slideshow preview"></canvas></div>
+<div class="controls"><button id="play" class="primary">Play</button><button id="restart">Restart</button><input id="seek" aria-label="Playback position" type="range" min="0" max="1" step="0.033333333"><span class="clock" id="clock"></span><button id="full">Fullscreen</button></div>
+</div>
+<div class="timeline editor"><h2>Film reel</h2><div class="scenes" id="scenes" aria-label="Scenes"></div></div>
+</div>
+<aside class="side editor">
+<section>
+<h2>Photo</h2>
+<div class="row"><button class="primary" id="add">Add photos</button><button id="replace">Replace</button><button id="remove">Remove</button></div>
+<p class="hint">Drop image files onto the preview to add them. Drag a Polaroid while paused to position it.</p>
+<label class="field">Name or caption<input id="name" maxlength="70"></label>
+<div class="grid">
+<label class="field">Scene length (s)<input id="duration" type="number" min="1" max="60" step="0.1"></label>
+<label class="field">Polaroid size<input id="size" type="range" min="0.45" max="1.55" step=".01"></label>
+<label class="field">Position X (%)<input id="x" type="number" min="15" max="85" step="1"></label>
+<label class="field">Position Y (%)<input id="y" type="number" min="25" max="78" step="1"></label>
+<label class="field">Crop X<input id="cx" type="range" min="0" max="1" step=".01"></label>
+<label class="field">Crop Y<input id="cy" type="range" min="0" max="1" step=".01"></label>
+</div>
+<label class="field">Crop zoom<input id="zoom" type="range" min="1" max="3" step=".01"></label>
+</section>
+<section>
+<h2>Family tree</h2>
+<label class="field">Parent<select id="parent"></select></label>
+<label class="field">Second parent<select id="other"></select></label>
+<p class="hint">Select a photo in the reel to edit its relationships. The tree assembles in the final scene.</p>
+</section>
+</aside>
+</div>
+<p id="status" role="status" aria-live="polite"></p>
+<input hidden type="file" id="photos" accept="image/*" multiple>
+<input hidden type="file" id="project" accept=".json,application/json">
+</main>
+<script id="embedded" type="application/json">{}</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const film = $('film'), ctx = film.getContext('2d',{alpha:false});
+const W = film.width, H = film.height, FPS = 30, TREE = 7;
+const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
+const lerp = (a,b,t) => a+(b-a)*t;
+const ease = t => { t=clamp(t,0,1); return t*t*(3-2*t); };
+const wrap = (n,m) => (n%m+m)%m;
+const reports = value => { $('status').textContent=value; };
+const makePhoto = (id,name,src='',seed=0) => ({id,name,src,seed,duration:7,size:1,x:.58,y:.51,cx:.5,cy:.5,zoom:1,parents:[]});
+const defaults = [
+ makePhoto('a','Grandparent 1','',0), makePhoto('b','Grandparent 2','',1),
+ {...makePhoto('c','Parent','',2),parents:['a','b']},
+ {...makePhoto('d','Child','',3),parents:['c']}
+];
+let photos=defaults, player=false, selected='a', treeView=false, time=3, playing=false, recording=false, pending=false;
+let starts=[], reel=0, total=0, activeBox=null, drag=null, anchor=0, lastFrame=-1, playbackFrame=0;
+let assets=new Map(), placeholders=new Map(), thumbnails=new Map(), treeNodes=[];
+const rgba=(r,g,b,a)=>'rgba('+[r,g,b,a].join(',')+')';
+function random(seed) {
+ return () => { seed=(Math.imul(1664525,seed)+1013904223)>>>0; return seed/4294967296; };
+}
+function placeholder(seed) {
+ if(placeholders.has(seed)) return placeholders.get(seed);
+ const c=document.createElement('canvas'); c.width=640;c.height=430;
+ const g=c.getContext('2d'), r=random(seed+31);
+ const palettes=[['#302d34','#c09b79','#d8b78f','#483b35'],['#243030','#a19c85','#e1d3a9','#374540'],['#362b2b','#bc8b6f','#f0be92','#51403a'],['#252733','#979aa0','#e0c7a1','#343b43']];
+ const p=palettes[seed%palettes.length], sky=g.createLinearGradient(0,0,0,430);
+ sky.addColorStop(0,p[0]);sky.addColorStop(.73,p[1]);sky.addColorStop(1,p[3]);
+ g.fillStyle=sky;g.fillRect(0,0,640,430);
+ g.fillStyle=p[2];g.beginPath();g.arc(155+seed%5*70,116,38,0,Math.PI*2);g.fill();
+ for(let layer=0;layer<5;layer++){
+  const base=210+layer*43;
+  g.beginPath();g.moveTo(0,430);g.lineTo(0,base);
+  for(let x=0;x<=660;x+=10){
+   const y=base+Math.sin(x/(60+layer*13)+seed+layer)* (28+layer*2)+Math.sin(x/24+layer)*8+r()*5;
+   g.lineTo(x,y);
+  }
+  g.lineTo(640,430);g.closePath();
+  g.fillStyle=layer===4?p[3]:rgba(30,26,27,.23+layer*.09);g.fill();
+ }
+ for(let i=0;i<18000;i++){g.fillStyle=i%2?'#ffffff0b':'#0000000f';g.fillRect(r()*640,r()*430,1+r()*2,1);}
+ placeholders.set(seed,c);return c;
+}
+const grain=document.createElement('canvas');grain.width=256;grain.height=192;
+const noise=grain.getContext('2d'), matrix=noise.createImageData(grain.width,grain.height), rand=random(719);
+for(let i=0;i<matrix.data.length;i+=4){
+ const v=rand()>.5?255:0; matrix.data[i]=matrix.data[i+1]=matrix.data[i+2]=v;matrix.data[i+3]=rand()*72;
+}
+noise.putImageData(matrix,0,0);
+const grainPattern=ctx.createPattern(grain,'repeat');
+const particles=Array.from({length:67},()=>[rand()*W,rand()*H,1+rand()*3,5+rand()*18,rand()*7]);
+const source=p=>assets.get(p.src)||placeholder(p.seed);
+function crop(p,x,y,w,h) {
+ const im=source(p), iw=im.naturalWidth||im.width, ih=im.naturalHeight||im.height;
+ const factor=Math.max(w/iw,h/ih)*p.zoom;
+ const sw=w/factor, sh=h/factor;
+ ctx.drawImage(im,(iw-sw)*p.cx,(ih-sh)*p.cy,sw,sh,x,y,w,h);
+}
+function gradient(x,y,r,stops) {
+ const g=ctx.createRadialGradient(x,y,0,x,y,r);
+ stops.forEach(([at,color])=>g.addColorStop(at,color));return g;
+}
+function text(value,x,y,style,color,align='left',max=800) {
+ ctx.font=style;ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillStyle=color;ctx.fillText(value,x,y,max);
+}
+function strip(t,far=false) {
+ const step=far?300:384, frames=photos.length?photos:defaults;
+ const position=t*(far?116:155)+(far?155:0), first=Math.floor(position/step);
+ const shift=position-first*step;
+ ctx.save();ctx.globalAlpha=far?.38:.75;
+ for(let j=7;j>=-3;j--){
+  const u=j*step-shift;
+  const project=v=>{const depth=1+v/3150;return {x:W*.48+v/depth,y:(far?315:670)+v*(far?-.13:-.145)/depth,s:1/depth};};
+  const p=project(u), q=project(u+step);
+  if(q.x<0||p.x>W) continue;
+  const half=far?104:139;
+  ctx.beginPath();ctx.moveTo(p.x,p.y-half*p.s);ctx.lineTo(q.x+.7,q.y-half*q.s);
+  ctx.lineTo(q.x+.7,q.y+half*q.s);ctx.lineTo(p.x,p.y+half*p.s);ctx.closePath();
+  ctx.fillStyle=far?'#282321':'#292725';ctx.fill();
+  ctx.strokeStyle=far?'#514337':'#696259';ctx.lineWidth=2;ctx.stroke();
+  const mid=project(u+step*.5);
+  ctx.save();ctx.transform((q.x-p.x)/step,(q.y-p.y)/step,0,mid.s,mid.x,mid.y);
+  crop(frames[wrap(first+j,frames.length)],-step/2+9,-half+32,step-18,2*half-64);
+  ctx.fillStyle=far?'#14131099':'#1b181565';ctx.fillRect(-step/2+9,-half+32,step-18,2*half-64);
+  ctx.fillStyle='#bbb0a0';
+  for(let k=0;k<6;k++){
+   const x=-step/2+13+k*(step-21)/6;
+   ctx.fillRect(x,-half+10,23,9);ctx.fillRect(x,half-19,23,9);
+  }
+  ctx.restore();
+ }
+ ctx.restore();
+}
+function card(p,x,y,w,angle,opacity=1) {
+ const h=w*1.15;
+ ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.globalAlpha=opacity;
+ ctx.shadowColor='#000b';ctx.shadowBlur=w*.09;ctx.shadowOffsetY=w*.055;
+ ctx.fillStyle='#f0e7d7';ctx.fillRect(-w/2,-h/2,w,h);
+ ctx.shadowColor='transparent';
+ crop(p,-w*.452,-h/2+w*.05,w*.904,w*.876);
+ text(p.name,0,h/2-w*.105,Math.max(10,w*.054)+'px Georgia','#332a21','center',w*.89);
+ ctx.restore();
+}
+function levelOf(p,items,memo=new Map(),visiting=new Set()) {
+ if(memo.has(p.id)) return memo.get(p.id);
+ if(visiting.has(p.id)) throw Error('Family relationships contain a cycle.');
+ visiting.add(p.id);
+ let n=0;
+ for(const id of p.parents) n=Math.max(n,1+levelOf(items.get(id),items,memo,visiting));
+ visiting.delete(p.id);memo.set(p.id,n);return n;
+}
+function layout() {
+ const map=new Map(photos.map(p=>[p.id,p])),levels=new Map(), rows=[];
+ for(const p of photos){
+  const n=levelOf(p,map,levels); (rows[n]??=[]).push(p);
+ }
+ const result=[];
+ const dy=Math.min(280,718/Math.max(rows.length,1));
+ rows.forEach((row,level)=>{
+  const dx=Math.min(340,1590/row.length);
+  const w=Math.min(205,dx*.75,dy*.71);
+  row.forEach((p,i)=>result.push({p,w,x:W/2+(i-(row.length-1)/2)*dx,y:600+(level-(rows.length-1)/2)*dy}));
+ });
+ return result;
+}
+function assembly(t) {
+ ctx.fillStyle='#151311bd';ctx.fillRect(0,0,W,H);
+ text('The family tree',W/2,111,'72px Georgia','#f0e1ca','center',1400);
+ if(!treeNodes.length) text('Add photos to begin',W/2,H/2,'36px Georgia','#d1b38d','center');
+ const nodes=new Map(treeNodes.map((n,i)=>{
+  const a=ease((t-i*4/Math.max(1,treeNodes.length))/.85);
+  return [n.p.id,{...n,a,yy:n.y+(1-a)*100}];
+ }));
+ for(const n of nodes.values()){
+  for(const id of n.p.parents){
+   const p=nodes.get(id), a=Math.min(n.a,p.a);
+   if(!a) continue;
+   const top=p.yy+p.w*.575,bottom=n.yy-n.w*.575, mid=(top+bottom)/2;
+   ctx.beginPath();ctx.moveTo(p.x,top);ctx.bezierCurveTo(p.x,mid,n.x,mid,n.x,bottom);
+   ctx.strokeStyle=rgba(221,178,111,a*.8);ctx.lineWidth=3;ctx.stroke();
+  }
+ }
+ for(const n of nodes.values()) if(n.a) card(n.p,n.x,n.yy,n.w,-.07*(1-n.a),n.a);
+}
+function sceneIndex(t) {
+ let lo=0,hi=starts.length;
+ while(lo<hi){const mid=(lo+hi)>>1;if(starts[mid]<=t)lo=mid+1;else hi=mid;}
+ return lo-1;
+}
+function paint(t) {
+ activeBox=null;
+ ctx.fillStyle=gradient(1020,365,1320,[[0,'#514135'],[.51,'#27221f'],[1,'#0d0d0d']]);
+ ctx.fillRect(0,0,W,H);
+ ctx.save();
+ const drift=Math.sin(t*.42);
+ ctx.translate(W/2,H/2);ctx.scale(1.06+.034*Math.sin(t*.73),1.06+.034*Math.sin(t*.73));
+ ctx.translate(-W/2+drift*32,-H/2+Math.cos(t*.63)*22);
+ strip(t,true);strip(t);
+ ctx.restore();
+ ctx.fillStyle=gradient(1040,470,1190,[[.22,'transparent'],[1,'#080706e6']]);ctx.fillRect(0,0,W,H);
+ if(t>=reel){
+  assembly(t-reel);
+ }else{
+  const i=sceneIndex(t), p=photos[i], local=t-starts[i], progress=local/p.duration;
+  const a=ease(progress/.25), b=ease((progress-.78)/.22);
+  const angle=lerp(-.14,.041,a)-.06*b;
+  const x=lerp(W*.77,p.x*W,a)-b*105, y=lerp(H*.7,p.y*H,a)-b*48;
+  const width=lerp(220,480*p.size,a)*lerp(1,.95,b)*(1+.025*Math.sin(t*1.4));
+  ctx.save();ctx.globalAlpha=1-b*.6;
+  text('F A M I L Y   A L B U M',114,136,'25px system-ui','#e3bd86','left',650);
+  ctx.globalAlpha*=ease((x-width*.56-550)/155);
+  if(ctx.globalAlpha>0){
+   text('Family Through',111,233,'68px Georgia','#f5ecdf','left',655);
+   text('the Lens',111,307,'italic 68px Georgia','#f5ecdf','left',655);
+  }
+  ctx.restore();
+  card(p,x,y,width,angle,lerp(.32,1,a)*(1-.67*b));
+  activeBox={p,x,y,w:width,angle};
+ }
+ ctx.save();ctx.globalCompositeOperation='screen';
+ const leakX=1700+Math.sin(t*.69)*330;
+ ctx.fillStyle=gradient(leakX,210+Math.cos(t*.51)*200,690,[[0,rgba(204,106,45,.19+.08*Math.sin(t))],[.4,'#73322029'],[1,'transparent']]);
+ ctx.fillRect(0,0,W,H);ctx.restore();
+ for(const [x,y,r,s,phase] of particles){
+  ctx.fillStyle=rgba(246,191,109,.19+.34*(.5+.5*Math.sin(t*1.8+phase)));
+  ctx.beginPath();ctx.arc(wrap(x+Math.sin(t*.3+phase)*39,W),wrap(y-t*s,H),r,0,Math.PI*2);ctx.fill();
+ }
+ ctx.save();ctx.globalAlpha=.34;
+ const offsetX=Math.floor(t*FPS*37)%256,offsetY=Math.floor(t*FPS*19)%192;
+ ctx.translate(-offsetX,-offsetY);ctx.fillStyle=grainPattern;ctx.fillRect(0,0,W+256,H+192);
+ ctx.restore();
+}
+function changedLayout(){
+ starts=[];reel=0;
+ for(const p of photos){starts.push(reel);reel+=p.duration;}
+ total=reel+TREE;treeNodes=layout();$('seek').max=total;
+}
+function displayTime(t){
+ time=clamp(t,0,total);
+ paint(Math.min(time,total-.001));
+ const i=sceneIndex(time), title=time>=reel?'Family tree':photos[i].name;
+ if($('shot').textContent!==title) $('shot').textContent=title;
+ const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+ $('seek').value=time;$('clock').textContent=fmt(time)+' / '+fmt(total);
+}
+function pause(){playing=false;cancelAnimationFrame(playbackFrame);$('play').textContent='Play';}
+function tick(now){
+ if(!playing) return;
+ const t=(now-anchor)/1000, frame=Math.floor(t*FPS);
+ if(frame!==lastFrame){lastFrame=frame;displayTime(t>=total?total:frame/FPS);}
+ if(t>=total) pause();else playbackFrame=requestAnimationFrame(tick);
+}
+function play(){
+ if(playing){pause();return;}
+ if(time>=total) displayTime(0);
+ playing=true;lastFrame=-1;anchor=performance.now()-time*1000;
+ $('play').textContent='Pause';playbackFrame=requestAnimationFrame(tick);
+}
+const current=()=>photos.find(p=>p.id===selected);
+const fields=['name','duration','size','x','y','cx','cy','zoom','parent','other'];
+function syncFields(){
+ const p=current(), editing=Boolean(p&&!treeView);
+ for(const id of fields) $(id).disabled=!editing;
+ $('replace').disabled=$('remove').disabled=!editing;
+ if(!editing){
+  for(const id of ['name','x','y','duration']) $(id).value='';
+  for(const id of ['parent','other']) $(id).replaceChildren(new Option('None',''));
+  return;
+ }
+ for(const id of fields.slice(0,8)) $(id).value=['x','y'].includes(id)?Math.round(p[id]*100):p[id];
+ for(const [i,id] of ['parent','other'].entries()){
+  $(id).replaceChildren(new Option('None',''),...photos.filter(q=>q!==p&&q.id!==p.parents[1-i]).map(q=>new Option(q.name,q.id)));
+  $(id).value=p.parents[i]||'';
+ }
+}
+function timeline(){
+ const list=$('scenes');list.replaceChildren();
+ photos.forEach((p,i)=>{
+  const b=document.createElement('button'), im=document.createElement('img'), label=document.createElement('span'), len=document.createElement('small');
+  b.type='button';b.className='scene';b.dataset.id=p.id;b.setAttribute('aria-current',String(!treeView&&p.id===selected));
+  if(!p.src&&!thumbnails.has(p.seed))thumbnails.set(p.seed,placeholder(p.seed).toDataURL('image/jpeg',.72));
+  im.alt='';im.src=p.src||thumbnails.get(p.seed);
+  label.textContent=p.name;len.textContent=p.duration+' s';b.append(im,label,len);
+  b.onclick=()=>select(p.id);list.append(b);
+ });
+ const b=document.createElement('button');
+ b.type='button';b.className='scene';b.setAttribute('aria-current',String(treeView));
+ b.append('Family tree');const s=document.createElement('small');s.textContent=TREE+' s';b.append(s);
+ b.onclick=()=>select(null);list.append(b);
+}
+function select(id){
+ pause();selected=id;treeView=!id;syncFields();timeline();
+ const p=current();
+ displayTime(p?starts[photos.indexOf(p)]+p.duration*.43:reel+TREE-.6);
+}
+function edit(id) {
+ const p=current();if(!p||treeView)return;
+ const input=$(id);
+ if(id==='name') p.name=input.value.trim()||'Untitled photo';
+ else if(id==='parent'||id==='other'){
+  const previous=p.parents;
+  p.parents=[$('parent').value,$('other').value].filter(Boolean);
+  try{treeNodes=layout();}catch(error){p.parents=previous;reports(error.message);syncFields();return;}
+  reports('');
+ }else{
+  if(input.value===''){syncFields();return;}
+  const value=clamp(Number(input.value),Number(input.min),Number(input.max));
+  p[id]=['x','y'].includes(id)?value/100:value;
+ }
+ changedLayout();
+ if(['name','duration'].includes(id)) timeline();
+ if(!['size','cx','cy','zoom'].includes(id)) syncFields();
+ const i=photos.indexOf(p);
+ pause();displayTime(starts[i]+p.duration*.43);
+}
+for(const id of fields) $(id).addEventListener(['size','cx','cy','zoom'].includes(id)?'input':'change',()=>edit(id));
+function pointer(e){
+ const rect=film.getBoundingClientRect();return {x:(e.clientX-rect.left)*W/rect.width,y:(e.clientY-rect.top)*H/rect.height};
+}
+film.onpointerdown=e=>{
+ if(player||playing||recording||e.button!==0||!activeBox) return;
+ const box=activeBox, pt=pointer(e), dx=pt.x-box.x, dy=pt.y-box.y;
+ const cos=Math.cos(box.angle), sin=Math.sin(box.angle);
+ if(Math.abs(dx*cos+dy*sin)>box.w/2||Math.abs(-dx*sin+dy*cos)>box.w*.575)return;
+ selected=box.p.id;treeView=false;syncFields();timeline();
+ drag={pt,p:box.p,x:box.p.x,y:box.p.y,id:e.pointerId};
+ film.setPointerCapture(e.pointerId);film.classList.add('dragging');
+ displayTime(starts[photos.indexOf(box.p)]+box.p.duration*.43);
+};
+film.onpointermove=e=>{
+ if(!drag||drag.id!==e.pointerId)return;
+ const pt=pointer(e);
+ drag.p.x=clamp(drag.x+(pt.x-drag.pt.x)/W,.15,.85);
+ drag.p.y=clamp(drag.y+(pt.y-drag.pt.y)/H,.25,.78);
+ $('x').value=Math.round(drag.p.x*100);$('y').value=Math.round(drag.p.y*100);displayTime(time);
+};
+film.onlostpointercapture=()=>{drag=null;film.classList.remove('dragging');};
+function idForPhoto(){return crypto.randomUUID?.()||'photo-'+Date.now()+'-'+Math.random().toString(36).slice(2);}
+function decode(src) {
+ if(assets.has(src)) return Promise.resolve(assets.get(src));
+ return new Promise((resolve,reject)=>{
+  const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(Error('The browser could not read an image.'));im.src=src;
+ });
+}
+function readImage(file){
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('The file could not be read.'));
+  reader.readAsDataURL(file);
+ });
+}
+function prune(){
+ const used=new Set(photos.filter(p=>p.src).map(p=>p.src));
+ for(const src of assets.keys()) if(!used.has(src))assets.delete(src);
+}
+let replaceId=null;
+async function addFiles(files,targetId=null){
+ if(pending||recording||!files.length)return;
+ pending=true;pause();
+ const target=photos.find(p=>p.id===targetId);
+ let added=0, errors=0, first=null;
+ reports('Reading photos…');
+ for(const file of (target?files.slice(0,1):files)){
+  let url;
+  try{
+   url=URL.createObjectURL(file);
+   const im=await decode(url);
+   const c=document.createElement('canvas'), scale=Math.min(1,2400/Math.max(im.width,im.height));
+   c.width=Math.max(1,Math.round(im.width*scale));c.height=Math.max(1,Math.round(im.height*scale));
+   const g=c.getContext('2d',{alpha:false});g.fillStyle='#eee6d5';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);
+   const src=c.toDataURL('image/jpeg',.9);
+   assets.set(src,await decode(src));
+   const p=target||makePhoto(idForPhoto(),file.name.replace(/\.[^.]+$/,'').slice(0,70)||'Untitled photo');
+   p.src=src;if(!target)photos.push(p);first??=p.id;added++;
+  }catch{ errors++; }
+  finally{if(url)URL.revokeObjectURL(url);}
+ }
+ pending=false;prune();changedLayout();
+ if(first)select(first);
+ reports((added?(target?'Photo replaced.':added+' photo'+(added===1?' added.':'s added.')):'No photos added.')+(errors?' '+errors+' file(s) could not be opened.':''));
+}
+$('add').onclick=()=>{replaceId=null;$('photos').multiple=true;$('photos').click();};
+$('replace').onclick=()=>{replaceId=selected;$('photos').multiple=false;$('photos').click();};
+$('photos').onchange=e=>{addFiles(Array.from(e.target.files),replaceId);e.target.value='';};
+$('screen').ondragover=e=>{if(!player&&Array.from(e.dataTransfer.types).includes('Files')){e.preventDefault();$('screen').classList.add('over');}};
+$('screen').ondragleave=()=>$('screen').classList.remove('over');
+$('screen').ondrop=e=>{
+ if(player)return;
+ e.preventDefault();$('screen').classList.remove('over');addFiles(Array.from(e.dataTransfer.files));
+};
+$('remove').onclick=()=>{
+ if(!current()||pending)return;
+ const index=photos.findIndex(p=>p.id===selected);
+ photos=photos.filter(p=>p.id!==selected);
+ for(const p of photos) p.parents=p.parents.filter(id=>id!==selected);
+ prune();changedLayout();select(photos[Math.min(index,photos.length-1)]?.id||null);
+};
+function readProject(data){
+ if(!data||data.version!==1||!Array.isArray(data.photos))throw Error('Choose a Family Through the Lens JSON project.');
+ const ids=new Set(), list=data.photos.map(p=>{
+  if(!p||typeof p.id!=='string'||!p.id||ids.has(p.id)||typeof p.name!=='string'||typeof p.src!=='string'||
+   (p.src&&!/^data:image\/(?:jpeg|png|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/i.test(p.src))||
+   !Array.isArray(p.parents)||p.parents.length>2||new Set(p.parents).size!==p.parents.length)
+   throw Error('The project contains an invalid photo or relationship.');
+  ids.add(p.id);
+  const photo=makePhoto(p.id,p.name.slice(0,70)||'Untitled photo',p.src,Number.isSafeInteger(p.seed)?wrap(p.seed,16):0);
+  const bounds={duration:[1,60],size:[.45,1.55],x:[.15,.85],y:[.25,.78],cx:[0,1],cy:[0,1],zoom:[1,3]};
+  for(const [key,[min,max]] of Object.entries(bounds)){
+   if(Number.isFinite(p[key])) photo[key]=clamp(p[key],min,max);
+  }
+  photo.parents=p.parents.slice();return photo;
+ });
+ const map=new Map(list.map(p=>[p.id,p])),memo=new Map();
+ for(const p of list) if(p.parents.some(id=>!ids.has(id)))throw Error('A parent relationship refers to a missing photo.');
+ for(const p of list) levelOf(p,map,memo);
+ return list;
+}
+async function openProject(data){
+ const list=readProject(data);
+ const loaded=new Map();
+ for(const p of list) if(p.src&&!loaded.has(p.src))loaded.set(p.src,await decode(p.src));
+ pause();photos=list;assets=loaded;changedLayout();
+ if(player)displayTime(0);else select(photos[0]?.id||null);
+}
+function download(blob,name){
+ const a=document.createElement('a'),url=URL.createObjectURL(blob);
+ a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+const snapshot=()=>({version:1,photos});
+$('load').onclick=()=>{if(!pending)$('project').click();};
+$('project').onchange=async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file||pending||recording)return;
+ pending=true;pause();
+ try{await openProject(JSON.parse(await file.text()));reports('Project opened.');}
+ catch(error){reports('Could not open project. '+error.message);}
+ finally{pending=false;}
+};
+$('save').onclick=()=>{
+ download(new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}),'family-through-the-lens.json');
+ reports('Project saved with embedded photos.');
+};
+$('html').onclick=()=>{
+ const copy=document.documentElement.cloneNode(true);
+ copy.querySelector('#embedded').textContent=JSON.stringify({...snapshot(),player:true}).replace(/</g,'\\u003c');
+ copy.querySelector('#scenes').replaceChildren();
+ copy.querySelector('#parent').replaceChildren();copy.querySelector('#other').replaceChildren();
+ copy.querySelector('#status').textContent='';
+ copy.querySelector('body').classList.add('player');
+ download(new Blob(['<!doctype html>\n',copy.outerHTML],{type:'text/html'}),'family-through-the-lens-player.html');
+ reports('Standalone playback HTML exported.');
+};
+$('play').onclick=play;
+$('restart').onclick=()=>{pause();displayTime(0);};
+$('seek').oninput=()=>{pause();displayTime(Number($('seek').value));};
+$('full').onclick=async()=>{
+ try{if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector('.stage').requestFullscreen();}
+ catch{reports('Fullscreen is unavailable.');}
+};
+const mimeCandidates={
+ mp4:['video/mp4;codecs=avc1.420034','video/mp4;codecs=avc1','video/mp4'],
+ webm:['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']
+};
+const avc={codec:'avc1.42002a',width:W,height:H,framerate:FPS,bitrate:10000000,latencyMode:'realtime',avc:{format:'avc'}};
+let fixedMP4=false;
+async function probeFixedMP4(){
+ try{return Boolean(window.VideoFrame&&(await window.VideoEncoder?.isConfigSupported(avc))?.supported);}
+ catch{return false;}
+}
+// A single video track with one sample per frame, using the AVC decoder
+// configuration supplied by the encoder. All samples are in decode order.
+function muxMP4(samples,description){
+ const bytes=(...values)=>Uint8Array.from(values);
+ const zero=n=>new Uint8Array(n);
+ const ascii=value=>new TextEncoder().encode(value);
+ const words=(width,values)=>{
+  const data=zero(width*values.length),view=new DataView(data.buffer);
+  values.forEach((value,i)=>{
+   if(width===2)view.setUint16(i*width,value);else view.setUint32(i*width,value);
+  });
+  return data;
+ };
+ const u16=(...v)=>words(2,v),u32=(...v)=>words(4,v);
+ const join=parts=>{
+  const data=zero(parts.reduce((n,p)=>n+p.length,0));let offset=0;
+  for(const p of parts){data.set(p,offset);offset+=p.length;}
+  return data;
+ };
+ const box=(type,...parts)=>join([u32(8+parts.reduce((n,p)=>n+p.length,0)),ascii(type),...parts]);
+ const full=(type,flags,...parts)=>box(type,u32(flags),...parts);
+ const count=samples.length, duration=count*1000, timescale=FPS*1000;
+ const matrix=u32(65536,0,0,0,65536,0,0,0,1073741824);
+ const ftyp=box('ftyp',ascii('isom'),u32(512),ascii('isomiso2avc1mp41'));
+ const payload=samples.reduce((n,s)=>n+s.data.length,0);
+ if(payload+8+ftyp.length>0xffffffff)throw Error('This video exceeds the size limit for a single export.');
+ const sample=box('avc1',zero(6),u16(1),zero(16),u16(W,H),u32(72<<16,72<<16,0),
+  u16(1),zero(32),u16(24,65535),box('avcC',description));
+ const sizes=words(4,samples.map(s=>s.data.length));
+ const keys=samples.flatMap((s,i)=>s.key?[i+1]:[]);
+ const stbl=box('stbl',full('stsd',0,u32(1),sample),full('stts',0,u32(1,count,1000)),
+  full('stsc',0,u32(1,1,count,1)),full('stsz',0,u32(0,count),sizes),
+  full('stco',0,u32(1,ftyp.length+8)),full('stss',0,u32(keys.length),words(4,keys)));
+ const dinf=box('dinf',full('dref',0,u32(1),full('url ',1)));
+ const minf=box('minf',full('vmhd',1,zero(8)),dinf,stbl);
+ const mdia=box('mdia',full('mdhd',0,u32(0,0,timescale,duration),u16(0x55c4,0)),
+  full('hdlr',0,u32(0),ascii('vide'),zero(12),ascii('Video'),bytes(0)),minf);
+ const trak=box('trak',full('tkhd',7,u32(0,0,1,0,duration),zero(16),matrix,u32(W<<16,H<<16)),mdia);
+ const moov=box('moov',full('mvhd',0,u32(0,0,timescale,duration,65536),u16(256,0),zero(8),matrix,zero(24),u32(2)),trak);
+ return new Blob([ftyp,u32(payload+8),ascii('mdat'),...samples.map(s=>s.data),moov],{type:'video/mp4'});
+}
+async function renderFixedMP4(){
+ const count=Math.ceil(total*FPS-1e-7), samples=[];
+ let description, failure, encoder;
+ try{
+  encoder=new VideoEncoder({
+   output(chunk,metadata){
+    if(metadata.decoderConfig?.description)description=new Uint8Array(metadata.decoderConfig.description).slice();
+    const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);
+    samples.push({data,key:chunk.type==='key',timestamp:chunk.timestamp});
+   },
+   error(error){failure=error;}
+  });
+  encoder.configure(avc);
+  for(let i=0;i<count;i++){
+   if(failure)throw failure;
+   const timestamp=Math.round(i*1e6/FPS);
+   paint(i/FPS);
+   const frame=new VideoFrame(film,{timestamp,duration:Math.round((i+1)*1e6/FPS)-timestamp});
+   try{encoder.encode(frame,{keyFrame:i%(FPS*2)===0});}finally{frame.close();}
+   if(encoder.encodeQueueSize>=8||i%10===9){
+    reports('Rendering 30 FPS MP4 · '+Math.round((i+1)*100/count)+'%');
+    while(encoder.encodeQueueSize>=8&&!failure)await new Promise(r=>setTimeout(r,8));
+    await new Promise(r=>setTimeout(r,0));
+   }
+  }
+  await encoder.flush();
+  if(failure)throw failure;
+  if(!description||samples.length!==count||!samples[0].key||
+    samples.some((s,i)=>s.timestamp!==Math.round(i*1e6/FPS)))throw Error('The encoder did not return every frame in order.');
+  return muxMP4(samples,description);
+ }finally{if(encoder&&encoder.state!=='closed')encoder.close();}
+}
+function formats(){
+ if(!film.captureStream||typeof MediaRecorder==='undefined'||!MediaRecorder.isTypeSupported)return [];
+ return Object.entries(mimeCandidates).flatMap(([extension,types])=>types.filter(type=>MediaRecorder.isTypeSupported(type)).map(type=>({extension,type})));
+}
+function updateVideo(){
+ const candidates=formats();
+ const mp4=fixedMP4||candidates.some(c=>c.extension==='mp4');
+ $('video').textContent=mp4?'Export MP4':candidates.length?'Export WebM':'Video unavailable';
+ $('video').title=fixedMP4?'Renders each frame at 1080p and 30 FPS':mp4?'Records the slideshow in real time at 1080p, targeting 30 FPS':candidates.length?'MP4 encoding is unavailable in this browser. Export WebM instead.':'This browser cannot record the canvas. Use Export HTML.';
+}
+async function record(webmOnly=false){
+ if(recording||pending)return;
+ const candidates=formats().filter(c=>!webmOnly||c.extension==='webm');
+ if((!fixedMP4||webmOnly)&&!candidates.length){reports('Video recording is unavailable in this browser. Use Export HTML for an offline slideshow.');return;}
+ pause();recording=true;
+ const controls=[...document.querySelectorAll('button,input,select')].filter(e=>!e.disabled);
+ controls.forEach(e=>e.disabled=true);
+ const saved=time;
+ let stream, recorder, animation, handler, candidate;
+ try{
+  if(fixedMP4&&!webmOnly){
+   reports('Rendering 30 FPS MP4…');
+   try{
+    const video=await renderFixedMP4();
+    download(video,'family-through-the-lens.mp4');reports('30 FPS MP4 exported.');return;
+   }catch(error){
+    if(!candidates.length)throw error;
+    reports('Frame-by-frame encoding failed. Starting real-time export…');
+   }
+  }
+  stream=film.captureStream(FPS);
+  for(const choice of candidates){
+   try{recorder=new MediaRecorder(stream,{mimeType:choice.type,videoBitsPerSecond:10000000});candidate=choice;break;}
+   catch{ /* Try another supported container or codec. */ }
+  }
+  if(!candidate)throw Error('The browser could not start a video encoder.');
+  const chunks=[];
+  const finished=new Promise((resolve,reject)=>{
+   recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+   recorder.onerror=()=>reject(Error('The browser encoder stopped unexpectedly.'));
+   recorder.onstop=()=>{resolve(new Blob(chunks,{type:recorder.mimeType||candidate.type}));};
+  });
+  displayTime(0);recorder.start();
+  const start=performance.now();let previous=-1;
+  reports((candidate.extension==='mp4'?'Recording MP4.':'MP4 unavailable on this browser. Recording WebM.')+' Keep this tab visible.');
+  handler=()=>{if(document.hidden&&recorder.state==='recording')recorder.stop();};
+  document.addEventListener('visibilitychange',handler);
+  let complete=false;
+  function frame(now){
+   if(recorder.state!=='recording')return;
+   const elapsed=(now-start)/1000;
+   if(elapsed>=total){complete=true;recorder.stop();return;}
+   const n=Math.floor(elapsed*FPS);
+   if(n!==previous){previous=n;displayTime(n/FPS);}
+   animation=requestAnimationFrame(frame);
+  }
+  animation=requestAnimationFrame(frame);
+  const video=await finished;
+  if(!complete)throw Error('Recording was interrupted. Keep the tab visible and try again.');
+  if(video.size<32)throw Error('The encoder produced no video.');
+  const bytes=new Uint8Array(await video.slice(0,12).arrayBuffer());
+  const mp4=String.fromCharCode(...bytes.slice(4,8))==='ftyp';
+  const webm=bytes[0]===0x1a&&bytes[1]===0x45&&bytes[2]===0xdf&&bytes[3]===0xa3;
+  if(!mp4&&!webm)throw Error('The browser returned an unrecognized video container.');
+  download(video,'family-through-the-lens.'+(mp4?'mp4':'webm'));
+  reports(mp4?'Real-time MP4 exported. Frame timing depends on browser performance.':'WebM exported. Convert it to MP4 in a video editor if needed.');
+ }catch(error){
+  const fallback=candidates.some(c=>c.extension==='mp4')&&candidates.some(c=>c.extension==='webm');
+  $('webm').hidden=!fallback;
+  reports(error.message+(fallback?' Try WebM or export the standalone HTML.':' You can also export the standalone HTML.'));
+ }finally{
+  cancelAnimationFrame(animation);
+  if(handler)document.removeEventListener('visibilitychange',handler);
+  if(recorder?.state==='recording')recorder.stop();
+  stream?.getTracks().forEach(track=>track.stop());
+  recording=false;controls.forEach(e=>e.disabled=false);syncFields();displayTime(saved);
+ }
+}
+$('video').onclick=()=>record();
+$('webm').onclick=()=>record(true);
+(async()=>{
+ const embedded=JSON.parse($('embedded').textContent);
+ player=embedded.player===true;document.body.classList.toggle('player',player);
+ changedLayout();
+ if(player){
+  $('play').disabled=true;
+  try{await openProject(embedded);}catch(error){reports('Could not open embedded project. '+error.message);}
+  finally{$('play').disabled=false;}
+ }else{
+  syncFields();timeline();displayTime(time);
+  $('video').disabled=true;
+  fixedMP4=await probeFixedMP4();
+  updateVideo();$('video').disabled=false;
+  if(!fixedMP4&&!formats().some(c=>c.extension==='mp4')){
+   reports(formats().length?'MP4 recording is unavailable in this browser. WebM export is available.':'Video recording is unavailable in this browser. Standalone HTML export is available.');
+  }
+ }
+})();
+</script>
+</body>
+</html>
