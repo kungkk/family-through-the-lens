@@ -13,6 +13,7 @@ A self-contained, offline-capable family photo slideshow editor with a **Silver 
 - Export a standalone HTML playback file.
 - Export MP4 when supported by the browser's video encoder; WebM may be available as a fallback.
 - Browser-local autosave and automatic recovery of the latest session using IndexedDB.
+- Optional Background Animation Engine: cinematic bokeh, light rays and film scratches with adjustable atmosphere, intensity and speed. **Disabled by default**; the original Silver Cinema background animation remains the default.
 
 ## Run locally
 
