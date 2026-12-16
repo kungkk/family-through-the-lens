@@ -78,6 +78,19 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#211a12;fon
 <p class="hint">Global controls apply to every photo, including newly added photos. Individual photo settings can still be adjusted afterwards.</p>
 </section>
 <section>
+<h2>Background animation</h2>
+<label class="field"><span><input id="backgroundEnabled" type="checkbox"> Enable optional background enhancements</span></label>
+<p class="hint">Off by default. The original Silver Cinema background animation remains unchanged unless you enable this engine.</p>
+<label class="field">Atmosphere<select id="backgroundTheme"><option value="silver-cinema">Silver Cinema</option><option value="vintage-gold">Vintage Gold</option><option value="dreamy-memories">Dreamy Memories</option></select></label>
+<div class="grid">
+<label class="field">Bokeh<select id="backgroundBokeh"><option value="off">Off</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+<label class="field">Light rays<select id="backgroundRays"><option value="off">Off</option><option value="subtle">Subtle</option><option value="medium">Medium</option></select></label>
+<label class="field">Film scratches<select id="backgroundScratches"><option value="off">Off</option><option value="subtle">Subtle</option><option value="medium">Medium</option></select></label>
+<label class="field">Animation speed<select id="backgroundSpeed"><option value="slow">Slow</option><option value="normal">Normal</option><option value="fast">Fast</option></select></label>
+</div>
+<label class="field">Effect intensity <input id="backgroundIntensity" type="range" min="0" max="100" step="1" value="50"></label>
+</section>
+<section>
 <h2>Family tree</h2>
 <label class="field">Parent<select id="parent"></select></label>
 <label class="field">Second parent<select id="other"></select></label>
@@ -100,7 +113,8 @@ const lerp = (a,b,t) => a+(b-a)*t;
 const ease = t => { t=clamp(t,0,1); return t*t*(3-2*t); };
 const wrap = (n,m) => (n%m+m)%m;
 const reports = value => { $('status').textContent=value; };
-const settings={title:'Family Through the Lens',subtitle:'Silver Cinema',globalDuration:7,globalSize:1};
+const defaultBackground={enabled:false,theme:'silver-cinema',bokeh:'low',rays:'off',scratches:'off',speed:'normal',intensity:50};
+const settings={title:'Family Through the Lens',subtitle:'Silver Cinema',globalDuration:7,globalSize:1,background:{...defaultBackground}};
 const makePhoto = (id,name,src='',seed=0) => ({id,name,src,seed,duration:settings.globalDuration,size:settings.globalSize,x:.58,y:.51,cx:.5,cy:.5,zoom:1,parents:[]});
 const defaults = [
  makePhoto('a','Grandparent 1','',0), makePhoto('b','Grandparent 2','',1),
@@ -145,6 +159,7 @@ for(let i=0;i<matrix.data.length;i+=4){
 noise.putImageData(matrix,0,0);
 const grainPattern=ctx.createPattern(grain,'repeat');
 const particles=Array.from({length:67},()=>[rand()*W,rand()*H,1+rand()*3,5+rand()*18,rand()*7]);
+const bokehSeeds=Array.from({length:28},()=>({x:rand()*W,y:rand()*H,r:18+rand()*62,phase:rand()*Math.PI*2}));
 const source=p=>assets.get(p.src)||placeholder(p.seed);
 function crop(p,x,y,w,h) {
  const im=source(p), iw=im.naturalWidth||im.width, ih=im.naturalHeight||im.height;
@@ -158,6 +173,21 @@ function gradient(x,y,r,stops) {
 }
 function text(value,x,y,style,color,align='left',max=800) {
  ctx.font=style;ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillStyle=color;ctx.fillText(value,x,y,max);
+}
+function backgroundEnhancements(t){
+ const cfg=settings.background;if(!cfg?.enabled||Number(cfg.intensity)<=0)return;
+ const amount=clamp(Number(cfg.intensity)/100,0,1),speed=cfg.speed==='slow'?.55:cfg.speed==='fast'?1.65:1;
+ if(cfg.bokeh!=='off'){
+  const count=cfg.bokeh==='high'?28:cfg.bokeh==='medium'?16:8;ctx.save();ctx.globalCompositeOperation='screen';
+  for(let i=0;i<count;i++){const p=bokehSeeds[i],x=wrap(p.x+Math.sin(t*.12*speed+p.phase)*42,W),y=wrap(p.y+Math.cos(t*.09*speed+p.phase)*30,H),pulse=.65+.35*Math.sin(t*.32*speed+p.phase),alpha=amount*(cfg.bokeh==='high'?.105:cfg.bokeh==='medium'?.075:.05)*pulse,tint=cfg.theme==='vintage-gold'?'#f4c77b':cfg.theme==='dreamy-memories'?'#c6c9f2':'#e5bd86';ctx.fillStyle=gradient(x,y,p.r,[[0,rgba(255,231,190,alpha)],[.58,rgba(230,191,140,alpha*.35)],[1,'transparent']]);ctx.beginPath();ctx.arc(x,y,p.r,0,Math.PI*2);ctx.fill();ctx.strokeStyle=tint+'55';ctx.lineWidth=1.5;ctx.stroke();}
+  ctx.restore();
+ }
+ if(cfg.rays!=='off'){ctx.save();ctx.globalCompositeOperation='screen';const level=cfg.rays==='medium'?.115:.065;for(let i=0;i<3;i++){const x=150+i*470+Math.sin(t*.17*speed+i)*65,g=ctx.createLinearGradient(x,0,x+360,H);g.addColorStop(0,'transparent');g.addColorStop(.45,rgba(255,232,190,level*amount));g.addColorStop(1,'transparent');ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(x-150,0);ctx.lineTo(x+210,0);ctx.lineTo(x+650,H);ctx.lineTo(x+290,H);ctx.closePath();ctx.fill();}ctx.restore();}
+}
+function filmScratches(t){
+ const cfg=settings.background;if(!cfg?.enabled||cfg.scratches==='off'||Number(cfg.intensity)<=0)return;
+ const amount=clamp(Number(cfg.intensity)/100,0,1),count=cfg.scratches==='medium'?13:5;ctx.save();ctx.globalAlpha=(cfg.scratches==='medium'?.12:.065)*amount;ctx.strokeStyle='#f4e8d2';ctx.lineWidth=1;
+ for(let i=0;i<count;i++){const x=wrap(i*317+Math.floor(t*7*(cfg.speed==='fast'?1.7:cfg.speed==='slow'?.55:1))*23,W);ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+Math.sin(i*8.1)*4,H);ctx.stroke();}ctx.restore();
 }
 function strip(t,far=false) {
  const step=far?300:384, frames=photos.length?photos:defaults;
@@ -247,6 +277,7 @@ function paint(t) {
  activeBox=null;
  ctx.fillStyle=gradient(1020,365,1320,[[0,'#514135'],[.51,'#27221f'],[1,'#0d0d0d']]);
  ctx.fillRect(0,0,W,H);
+ backgroundEnhancements(t);
  ctx.save();
  const drift=Math.sin(t*.42);
  ctx.translate(W/2,H/2);ctx.scale(1.06+.034*Math.sin(t*.73),1.06+.034*Math.sin(t*.73));
@@ -285,6 +316,7 @@ function paint(t) {
  const offsetX=Math.floor(t*FPS*37)%256,offsetY=Math.floor(t*FPS*19)%192;
  ctx.translate(-offsetX,-offsetY);ctx.fillStyle=grainPattern;ctx.fillRect(0,0,W+256,H+192);
  ctx.restore();
+ filmScratches(t);
 }
 function changedLayout(){
  starts=[];reel=0;
@@ -319,6 +351,10 @@ function syncSettings(){
  $('projectTitleInput').value=settings.title;$('projectSubtitleInput').value=settings.subtitle;
  $('projectTitle').textContent=settings.title;$('projectSubtitle').textContent=settings.subtitle;
  $('globalDuration').value=settings.globalDuration;$('globalSize').value=settings.globalSize;
+ const b=settings.background||defaultBackground;$('backgroundEnabled').checked=Boolean(b.enabled);
+ $('backgroundTheme').value=b.theme||defaultBackground.theme;$('backgroundBokeh').value=b.bokeh||defaultBackground.bokeh;
+ $('backgroundRays').value=b.rays||defaultBackground.rays;$('backgroundScratches').value=b.scratches||defaultBackground.scratches;
+ $('backgroundSpeed').value=b.speed||defaultBackground.speed;$('backgroundIntensity').value=Number.isFinite(b.intensity)?b.intensity:defaultBackground.intensity;
 }
 function syncFields(){
  const p=current(), editing=Boolean(p&&!treeView);
@@ -400,6 +436,14 @@ function applyGlobalSetting(key,value){
 }
 $('globalDuration').addEventListener('change',e=>applyGlobalSetting('duration',e.target.value));
 $('globalSize').addEventListener('input',e=>applyGlobalSetting('size',e.target.value));
+function updateBackgroundSetting(key,value){
+ const allowed={theme:['silver-cinema','vintage-gold','dreamy-memories'],bokeh:['off','low','medium','high'],rays:['off','subtle','medium'],scratches:['off','subtle','medium'],speed:['slow','normal','fast']};
+ if(key==='enabled')settings.background.enabled=Boolean(value);else if(key==='intensity')settings.background.intensity=clamp(Number(value),0,100);else if(allowed[key]?.includes(value))settings.background[key]=value;
+ displayTime(Math.min(time,total-.001));scheduleAutosave();
+}
+$('backgroundEnabled').addEventListener('change',e=>updateBackgroundSetting('enabled',e.target.checked));
+for(const key of ['theme','bokeh','rays','scratches','speed'])$('background'+key[0].toUpperCase()+key.slice(1)).addEventListener('change',e=>updateBackgroundSetting(key,e.target.value));
+$('backgroundIntensity').addEventListener('input',e=>updateBackgroundSetting('intensity',e.target.value));
 function pointer(e){
  const rect=film.getBoundingClientRect();return {x:(e.clientX-rect.left)*W/rect.width,y:(e.clientY-rect.top)*H/rect.height};
 }
@@ -508,6 +552,8 @@ async function openProject(data){
  settings.subtitle=typeof incoming.subtitle==='string'?incoming.subtitle.slice(0,70):'Silver Cinema';
  settings.globalDuration=Number.isFinite(incoming.globalDuration)?clamp(incoming.globalDuration,1,60):7;
  settings.globalSize=Number.isFinite(incoming.globalSize)?clamp(incoming.globalSize,.45,1.55):1;
+ const bg=incoming.background&&typeof incoming.background==='object'?incoming.background:{};
+ settings.background={enabled:bg.enabled===true,theme:['silver-cinema','vintage-gold','dreamy-memories'].includes(bg.theme)?bg.theme:defaultBackground.theme,bokeh:['off','low','medium','high'].includes(bg.bokeh)?bg.bokeh:defaultBackground.bokeh,rays:['off','subtle','medium'].includes(bg.rays)?bg.rays:defaultBackground.rays,scratches:['off','subtle','medium'].includes(bg.scratches)?bg.scratches:defaultBackground.scratches,speed:['slow','normal','fast'].includes(bg.speed)?bg.speed:defaultBackground.speed,intensity:Number.isFinite(bg.intensity)?clamp(bg.intensity,0,100):defaultBackground.intensity};
  const loaded=new Map();
  for(const p of list) if(p.src&&!loaded.has(p.src))loaded.set(p.src,await decode(p.src));
  pause();photos=list;assets=loaded;changedLayout();syncSettings();
