@@ -35,7 +35,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#211a12;fon
 </head>
 <body>
 <header>
-<div><p class="kicker">Silver Cinema</p><h1>Family Through the Lens</h1></div>
+<div><p class="kicker" id="projectSubtitle">Silver Cinema</p><h1 id="projectTitle">Family Through the Lens</h1></div>
 <div class="actions editor">
 <button id="load">Open JSON</button><button id="save">Save JSON</button>
 <button id="html">Export HTML</button><button id="video" class="primary">Export video</button><button id="webm" hidden>Try WebM</button>
@@ -68,6 +68,16 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#211a12;fon
 <label class="field">Crop zoom<input id="zoom" type="range" min="1" max="3" step=".01"></label>
 </section>
 <section>
+<h2>Presentation</h2>
+<label class="field">Title<input id="projectTitleInput" maxlength="70" value="Family Through the Lens"></label>
+<label class="field">Subtitle<input id="projectSubtitleInput" maxlength="70" value="Silver Cinema"></label>
+<div class="grid">
+<label class="field">Global scene length (s)<input id="globalDuration" type="number" min="1" max="60" step="0.5" value="7"></label>
+<label class="field">Global Polaroid size<input id="globalSize" type="range" min="0.45" max="1.55" step=".01" value="1"></label>
+</div>
+<p class="hint">Global controls apply to every photo, including newly added photos. Individual photo settings can still be adjusted afterwards.</p>
+</section>
+<section>
 <h2>Family tree</h2>
 <label class="field">Parent<select id="parent"></select></label>
 <label class="field">Second parent<select id="other"></select></label>
@@ -90,7 +100,8 @@ const lerp = (a,b,t) => a+(b-a)*t;
 const ease = t => { t=clamp(t,0,1); return t*t*(3-2*t); };
 const wrap = (n,m) => (n%m+m)%m;
 const reports = value => { $('status').textContent=value; };
-const makePhoto = (id,name,src='',seed=0) => ({id,name,src,seed,duration:7,size:1,x:.58,y:.51,cx:.5,cy:.5,zoom:1,parents:[]});
+const settings={title:'Family Through the Lens',subtitle:'Silver Cinema',globalDuration:7,globalSize:1};
+const makePhoto = (id,name,src='',seed=0) => ({id,name,src,seed,duration:settings.globalDuration,size:settings.globalSize,x:.58,y:.51,cx:.5,cy:.5,zoom:1,parents:[]});
 const defaults = [
  makePhoto('a','Grandparent 1','',0), makePhoto('b','Grandparent 2','',1),
  {...makePhoto('c','Parent','',2),parents:['a','b']},
@@ -252,11 +263,11 @@ function paint(t) {
   const x=lerp(W*.77,p.x*W,a)-b*105, y=lerp(H*.7,p.y*H,a)-b*48;
   const width=lerp(220,480*p.size,a)*lerp(1,.95,b)*(1+.025*Math.sin(t*1.4));
   ctx.save();ctx.globalAlpha=1-b*.6;
-  text('F A M I L Y   A L B U M',114,136,'25px system-ui','#e3bd86','left',650);
+  text(settings.subtitle,114,136,'25px system-ui','#e3bd86','left',650);
   ctx.globalAlpha*=ease((x-width*.56-550)/155);
   if(ctx.globalAlpha>0){
-   text('Family Through',111,233,'68px Georgia','#f5ecdf','left',655);
-   text('the Lens',111,307,'italic 68px Georgia','#f5ecdf','left',655);
+   text(settings.title,111,248,'68px Georgia','#f5ecdf','left',655);
+   text(settings.subtitle,114,321,'italic 39px Georgia','#e3bd86','left',650);
   }
   ctx.restore();
   card(p,x,y,width,angle,lerp(.32,1,a)*(1-.67*b));
@@ -304,6 +315,11 @@ function play(){
 }
 const current=()=>photos.find(p=>p.id===selected);
 const fields=['name','duration','size','x','y','cx','cy','zoom','parent','other'];
+function syncSettings(){
+ $('projectTitleInput').value=settings.title;$('projectSubtitleInput').value=settings.subtitle;
+ $('projectTitle').textContent=settings.title;$('projectSubtitle').textContent=settings.subtitle;
+ $('globalDuration').value=settings.globalDuration;$('globalSize').value=settings.globalSize;
+}
 function syncFields(){
  const p=current(), editing=Boolean(p&&!treeView);
  for(const id of fields) $(id).disabled=!editing;
@@ -366,6 +382,24 @@ function edit(id) {
  pause();displayTime(starts[i]+p.duration*.43);
 }
 for(const id of fields) $(id).addEventListener(['size','cx','cy','zoom'].includes(id)?'input':'change',()=>edit(id));
+function updatePresentationText(){
+ settings.title=$('projectTitleInput').value.trim()||'Untitled family story';
+ settings.subtitle=$('projectSubtitleInput').value.trim();
+ syncSettings();paint(Math.min(time,total-.001));scheduleAutosave();
+}
+$('projectTitleInput').addEventListener('input',updatePresentationText);
+$('projectSubtitleInput').addEventListener('input',updatePresentationText);
+function applyGlobalSetting(key,value){
+ const bounds=key==='duration'?[1,60]:[.45,1.55];
+ const v=clamp(Number(value),bounds[0],bounds[1]);
+ settings[key==='duration'?'globalDuration':'globalSize']=v;
+ for(const p of photos)p[key]=v;
+ changedLayout();syncSettings();syncFields();timeline();
+ const p=current();if(p&&!treeView)displayTime(starts[photos.indexOf(p)]+p.duration*.43);else displayTime(Math.min(time,total-.001));
+ reports(key==='duration'?'Global scene length applied to all photos.':'Global Polaroid size applied to all photos.');
+}
+$('globalDuration').addEventListener('change',e=>applyGlobalSetting('duration',e.target.value));
+$('globalSize').addEventListener('input',e=>applyGlobalSetting('size',e.target.value));
 function pointer(e){
  const rect=film.getBoundingClientRect();return {x:(e.clientX-rect.left)*W/rect.width,y:(e.clientY-rect.top)*H/rect.height};
 }
@@ -469,9 +503,14 @@ function readProject(data){
 }
 async function openProject(data){
  const list=readProject(data);
+ const incoming=data.settings||{};
+ settings.title=typeof incoming.title==='string'?incoming.title.slice(0,70):'Family Through the Lens';
+ settings.subtitle=typeof incoming.subtitle==='string'?incoming.subtitle.slice(0,70):'Silver Cinema';
+ settings.globalDuration=Number.isFinite(incoming.globalDuration)?clamp(incoming.globalDuration,1,60):7;
+ settings.globalSize=Number.isFinite(incoming.globalSize)?clamp(incoming.globalSize,.45,1.55):1;
  const loaded=new Map();
  for(const p of list) if(p.src&&!loaded.has(p.src))loaded.set(p.src,await decode(p.src));
- pause();photos=list;assets=loaded;changedLayout();
+ pause();photos=list;assets=loaded;changedLayout();syncSettings();
  if(player)displayTime(0);else select(photos[0]?.id||null);
 }
 
@@ -524,7 +563,7 @@ function download(blob,name){
  const a=document.createElement('a'),url=URL.createObjectURL(blob);
  a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
-const snapshot=()=>({version:1,photos});
+const snapshot=()=>({version:1,settings:{...settings},photos});
 $('load').onclick=()=>{if(!pending)$('project').click();};
 $('project').onchange=async e=>{
  const file=e.target.files[0];e.target.value='';if(!file||pending||recording)return;
@@ -728,7 +767,7 @@ $('webm').onclick=()=>record(true);
  }else{
   await restoreAutosave();
   autosaveReady=true;
-  syncFields();timeline();displayTime(time);
+  syncSettings();syncFields();timeline();displayTime(time);
   $('video').disabled=true;
   fixedMP4=await probeFixedMP4();
   updateVideo();$('video').disabled=false;
