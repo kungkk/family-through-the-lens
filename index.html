@@ -27,7 +27,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#211a12;fon
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
 .hint,#status{color:var(--muted);font-size:12px}.hint{margin-top:8px}#status{min-height:42px;padding:9px 1px 18px}.timeline{margin-top:14px}
 .scenes{display:flex;gap:8px;overflow:auto;padding:3px 3px 6px}.scene{min-width:116px;text-align:left;display:grid;gap:5px}
-.scene[aria-current=true]{border-color:var(--gold);background:#332a20}.scene small{color:var(--muted)}.scene img{width:99px;height:48px;object-fit:cover;border-radius:3px}
+.scene[aria-current=true]{border-color:var(--gold);background:#332a20}.scene small{color:var(--muted)}.scene img{width:99px;height:48px;object-fit:cover;border-radius:3px}.scene[draggable=true]{cursor:grab}.scene.dragging{opacity:.4}.scene.drop-target{border-color:var(--gold);outline:1px dashed var(--gold);outline-offset:2px}
 .screen.over{outline:2px dashed var(--gold);outline-offset:-5px}.player .editor{display:none!important}.player .workspace{display:block}.player main{max-width:1400px}.player header{max-width:1400px}
 @media(max-width:890px){.workspace{grid-template-columns:1fr}.side{display:grid;grid-template-columns:1fr 1fr}.side section+section{border-top:0;border-left:1px solid var(--line)}}
 @media(max-width:490px){.side{display:block}.side section+section{border-left:0;border-top:1px solid var(--line)}}
@@ -55,7 +55,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#211a12;fon
 <section>
 <h2>Photo</h2>
 <div class="row"><button class="primary" id="add">Add photos</button><button id="replace">Replace</button><button id="remove">Remove</button></div>
-<p class="hint">Drop image files onto the preview to add them. Drag a Polaroid while paused to position it.</p>
+<p class="hint">Drop image files onto the preview to add them. Drag a Polaroid while paused to position it. Drag scene cards to reorder the film reel, or use Alt + ← / → when a scene is selected.</p>
 <label class="field">Name or caption<input id="name" maxlength="70"></label>
 <div class="grid">
 <label class="field">Scene length (s)<input id="duration" type="number" min="1" max="60" step="0.1"></label>
@@ -99,6 +99,7 @@ const defaults = [
 let photos=defaults, player=false, selected='a', treeView=false, time=3, playing=false, recording=false, pending=false;
 let starts=[], reel=0, total=0, activeBox=null, drag=null, anchor=0, lastFrame=-1, playbackFrame=0;
 let assets=new Map(), placeholders=new Map(), thumbnails=new Map(), treeNodes=[];
+let draggedSceneId=null, autosaveDB=null, autosaveTimer=null, autosaveReady=false;
 const rgba=(r,g,b,a)=>'rgba('+[r,g,b,a].join(',')+')';
 function random(seed) {
  return () => { seed=(Math.imul(1664525,seed)+1013904223)>>>0; return seed/4294967296; };
@@ -278,6 +279,7 @@ function changedLayout(){
  starts=[];reel=0;
  for(const p of photos){starts.push(reel);reel+=p.duration;}
  total=reel+TREE;treeNodes=layout();$('seek').max=total;
+ scheduleAutosave();
 }
 function displayTime(t){
  time=clamp(t,0,total);
@@ -321,7 +323,13 @@ function timeline(){
  const list=$('scenes');list.replaceChildren();
  photos.forEach((p,i)=>{
   const b=document.createElement('button'), im=document.createElement('img'), label=document.createElement('span'), len=document.createElement('small');
-  b.type='button';b.className='scene';b.dataset.id=p.id;b.setAttribute('aria-current',String(!treeView&&p.id===selected));
+  b.type='button';b.className='scene';b.dataset.id=p.id;b.draggable=true;b.title='Drag to reorder · Alt + arrow keys also move this scene';b.setAttribute('aria-current',String(!treeView&&p.id===selected));
+  b.ondragstart=e=>{draggedSceneId=p.id;b.classList.add('dragging');e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',p.id);};
+  b.ondragover=e=>{if(draggedSceneId&&draggedSceneId!==p.id){e.preventDefault();e.dataTransfer.dropEffect='move';b.classList.add('drop-target');}};
+  b.ondragleave=()=>b.classList.remove('drop-target');
+  b.ondrop=e=>{e.preventDefault();b.classList.remove('drop-target');const from=photos.findIndex(q=>q.id===draggedSceneId),to=photos.findIndex(q=>q.id===p.id);if(from>=0&&to>=0&&from!==to){const [moved]=photos.splice(from,1);photos.splice(to,0,moved);changedLayout();timeline();select(selected);reports('Scene order updated. The new order will be autosaved.');}};
+  b.ondragend=()=>{draggedSceneId=null;list.querySelectorAll('.scene').forEach(node=>node.classList.remove('dragging','drop-target'));};
+  b.onkeydown=e=>{if(!e.altKey||!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const from=photos.findIndex(q=>q.id===p.id),to=clamp(from+(e.key==='ArrowLeft'?-1:1),0,photos.length-1);if(from!==to){const [moved]=photos.splice(from,1);photos.splice(to,0,moved);changedLayout();timeline();select(p.id);reports('Scene moved. The new order will be autosaved.');}};
   if(!p.src&&!thumbnails.has(p.seed))thumbnails.set(p.seed,placeholder(p.seed).toDataURL('image/jpeg',.72));
   im.alt='';im.src=p.src||thumbnails.get(p.seed);
   label.textContent=p.name;len.textContent=p.duration+' s';b.append(im,label,len);
@@ -466,6 +474,52 @@ async function openProject(data){
  pause();photos=list;assets=loaded;changedLayout();
  if(player)displayTime(0);else select(photos[0]?.id||null);
 }
+
+function openAutosaveDB(){
+ if(autosaveDB)return Promise.resolve(autosaveDB);
+ if(!('indexedDB' in window))return Promise.reject(Error('IndexedDB is unavailable.'));
+ return new Promise((resolve,reject)=>{
+  const request=indexedDB.open('family-through-the-lens',1);
+  request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains('projects'))db.createObjectStore('projects');};
+  request.onsuccess=()=>{autosaveDB=request.result;autosaveDB.onversionchange=()=>autosaveDB.close();resolve(autosaveDB);};
+  request.onerror=()=>reject(request.error||Error('Could not open local project storage.'));
+ });
+}
+function scheduleAutosave(){
+ if(!autosaveReady||player||recording||pending)return;
+ clearTimeout(autosaveTimer);
+ autosaveTimer=setTimeout(async()=>{
+  try{
+   const db=await openAutosaveDB();
+   await new Promise((resolve,reject)=>{
+    const tx=db.transaction('projects','readwrite');
+    tx.objectStore('projects').put({version:1,savedAt:new Date().toISOString(),data:JSON.parse(JSON.stringify(snapshot()))},'current');
+    tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||Error('Autosave failed.'));
+    tx.onabort=()=>reject(tx.error||Error('Autosave was interrupted.'));
+   });
+   if(!recording)reports('Autosaved in this browser · '+new Date().toLocaleTimeString());
+  }catch(error){
+   reports('Browser autosave unavailable: '+error.message+' Use Save JSON to keep a separate backup.');
+  }
+ },900);
+}
+async function restoreAutosave(){
+ try{
+  const db=await openAutosaveDB();
+  const saved=await new Promise((resolve,reject)=>{
+   const tx=db.transaction('projects','readonly'),request=tx.objectStore('projects').get('current');
+   request.onsuccess=()=>resolve(request.result||null);request.onerror=()=>reject(request.error);
+  });
+  if(!saved?.data?.photos?.length)return false;
+  await openProject(saved.data);
+  reports('Recovered the most recent browser autosave from '+new Date(saved.savedAt).toLocaleString()+'.');
+  return true;
+ }catch(error){
+  reports('Could not restore the browser autosave: '+error.message);
+  return false;
+ }
+}
+
 function download(blob,name){
  const a=document.createElement('a'),url=URL.createObjectURL(blob);
  a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -672,6 +726,8 @@ $('webm').onclick=()=>record(true);
   try{await openProject(embedded);}catch(error){reports('Could not open embedded project. '+error.message);}
   finally{$('play').disabled=false;}
  }else{
+  await restoreAutosave();
+  autosaveReady=true;
   syncFields();timeline();displayTime(time);
   $('video').disabled=true;
   fixedMP4=await probeFixedMP4();
